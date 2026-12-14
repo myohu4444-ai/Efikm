@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+ဆိုင်ကယ်ဝါယာရိန်းနှင့် EFI စစ်ဆေးနည်း လမ်းညွှန်စာအုပ်
+Complete Python Script: Wire Routing, Pinouts, Multimeter Good/Bad Specs & SVG Diagram Generator
+"""
+
+import json
+
+WIRE_ROUTES = {
+    "Red": {
+        "color_mm": "အနီ (Red)",
+        "system": "Main Power / Charging",
+        "start": "Battery (+)",
+        "through": ["Main Fuse (15A/20A)", "Starter Relay Main Terminal"],
+        "end": ["Ignition Switch Input", "Regulator/Rectifier (R/R)", "ECU Battery Backup"],
+        "good_check": "Key OFF/ON ချိန် ~12.5V - 12.9V DC ရှိရမည်။",
+        "bad_check": "0V ဖြစ်နေလျှင် Main Fuse ပြတ်ခြင်း သို့မဟုတ် ကြိုးပြတ်/ချောင်နေခြင်း။"
+    },
+    "Green_Ground": {
+        "color_mm": "အစိမ်း (Green - Honda) / အနက် (Black - Yamaha)",
+        "system": "Ground / Earth (-)",
+        "start": "Battery (-)",
+        "through": ["Frame Ground Bolt", "Engine Ground Bolt", "Main Harness Ground Bus"],
+        "end": ["ECU/CDI Ground", "Sensors", "Lights, Horn, Meter, Relays, Ignition Coil"],
+        "good_check": "Battery (-) နှင့် Frame/Component Ground ကြား 0.0Ω - 0.5Ω ရှိရမည်။",
+        "bad_check": "0.5Ω - 1Ω ကျော်နေလျှင် Ground ချောင်/သံချေးတက်၊ OL ဆို Ground ပြတ်နေသည်။"
+    },
+    "Black_Switched_12V": {
+        "color_mm": "အနက် (Black - Honda) / အညို (Brown - Yamaha)",
+        "system": "Switched 12V (Key ON)",
+        "start": "Ignition Switch (Key ON)",
+        "through": ["Sub Fuse (10A)", "Main Harness Switched Line"],
+        "end": ["ECU Main Power", "Injector (+)", "Fuel Pump Relay", "Brake/Turn/Horn/Meter"],
+        "good_check": "Key ON ချိန် ~11.5V - 13.0V DC ရှိပြီး Key OFF ချိန် 0V ဖြစ်ရမည်။",
+        "bad_check": "Key ON ချိန် 0V ဖြစ်နေလျှင် Key Switch / Sub Fuse / ကြိုး ပြဿနာ။"
+    },
+    "Stator_AC_Charging": {
+        "color_mm": "အဖြူ / အဝါ (White / Yellow)",
+        "system": "Charging / Stator Coil",
+        "start": "Stator / Magneto Coil",
+        "through": ["Stator Coupler"],
+        "end": ["Regulator / Rectifier (R/R) AC Input"],
+        "good_check": "Coil ကြား Resistance မှန်ပြီး RPM အလိုက် AC ဗို့အား ထွက်ရမည်။",
+        "bad_check": "0Ω (Short) သို့မဟုတ် OL (Open/ပြတ်) ဆို Stator Coil ချို့ယွင်း။"
+    },
+    "CKP_Pickup": {
+        "color_mm": "အပြာ/အဝါစင်း & အစိမ်း/အဖြူစင်း (မော်ဒယ်အလိုက် ကွဲနိုင်)",
+        "system": "CKP / Pickup Coil",
+        "start": "CKP / Pickup Coil (Magneto)",
+        "through": ["Engine Sub-Harness Coupler"],
+        "end": ["ECU / CDI Pulse Input"],
+        "good_check": "Resistance ~100Ω - 350Ω (Model Spec အတွင်း) နှင့် Cranking AC pulse ထွက်ရမည်။",
+        "bad_check": "0Ω (Short) သို့မဟုတ် OL (Open) ဆို Coil ပြတ်/Short ဖြစ်နေသည်။"
+    },
+    "Sensor_5V_Ref": {
+        "color_mm": "အဝါ/လိမ္မော်စင်း (5V Reference)",
+        "system": "EFI 5V Sensor Power",
+        "start": "ECU 5V Reference Pin",
+        "through": ["Sensor Harness Junction"],
+        "end": ["TPS", "MAP", "CMP/Hall Sensors"],
+        "good_check": "Key ON ချိန် 5V ကြိုးနှင့် Ground ကြား 4.75V - 5.25V DC ရှိရမည်။",
+        "bad_check": "0V သို့မဟုတ် ဗို့အားမမှန်လျှင် 5V ကြိုး Short/Open သို့မဟုတ် Sensor/ECU ပြဿနာ။"
+    },
+    "Fuel_Injector": {
+        "color_mm": "ပန်းရောင်/အပြာစင်း (မော်ဒယ်အလိုက် ကွဲနိုင်)",
+        "system": "Fuel Injector Control",
+        "start": "ECU Injector Driver Pin",
+        "through": ["EFI Harness"],
+        "end": ["Fuel Injector Control Pin"],
+        "good_check": "Injector Coil Resistance ~10Ω - 18Ω (Model Spec အတွင်း) ရှိရမည်။",
+        "bad_check": "0Ω သို့မဟုတ် OL ပြနေလျှင် Injector Coil ချို့ယွင်း/ပြတ်နေသည်။"
+    },
+    "Fuel_Pump": {
+        "color_mm": "အညို/အနက်စင်း (မော်ဒယ်အလိုက် ကွဲနိုင်)",
+        "system": "Fuel Pump Circuit",
+        "start": "Fuel Pump Relay / ECU Control",
+        "through": ["Fuel Tank Coupler"],
+        "end": ["Fuel Pump Motor"],
+        "good_check": "Key ON ချိန် 2-3 စက္ကန့် ဆီပန့် ဗို့အားရောက်ပြီး အလုပ်လုပ်ရမည်။",
+        "bad_check": "Relay/Fuse/Wiring/Pump ပြတ်/ပိတ်နေလျှင် ဆီမထွက်။"
+    }
+}
+
+METER_SPECS = {
+    "battery_off_v": {"name": "Battery Voltage (Key OFF)", "mode": "DC Volt", "min": 12.5, "max": 12.9, "bad": "12.0V အောက်ဆို အားကုန်/ပျက်"},
+    "charging_on_v": {"name": "Charging Voltage (Engine ON)", "mode": "DC Volt", "min": 13.5, "max": 14.8, "bad": "13.0V အောက်ဆို အားမဝင်၊ 15.0V ကျော် Overcharge"},
+    "ecu_batt_v": {"name": "ECU Battery Power (Key OFF)", "mode": "DC Volt", "min": 12.0, "max": 13.0, "bad": "0V ဆို Main Fuse/ကြိုး ပြတ်နိုင်"},
+    "ecu_ig_v": {"name": "ECU Switched Power (Key ON)", "mode": "DC Volt", "min": 11.5, "max": 13.0, "bad": "0V ဆို Key Switch/Sub Fuse/ကြိုး ပြဿနာ"},
+    "ecu_5v_v": {"name": "ECU 5V Reference Output", "mode": "DC Volt", "min": 4.75, "max": 5.25, "bad": "0V သို့မဟုတ် ဗို့အားမမှန် 5V line/Sensor/ECU fault"},
+    "ground_ohm": {"name": "Ground Resistance to Batt (-)", "mode": "Ohm", "min": 0.0, "max": 0.5, "bad": "0.5Ω+ ချောင်/သံချေး၊ OL ဆို Ground ပြတ်"},
+    "ckp_ohm": {"name": "CKP / Pickup Coil Resistance", "mode": "Ohm", "min": 100.0, "max": 350.0, "bad": "0Ω Short သို့မဟုတ် OL ပြတ် (Model Spec ကြည့်ပါ)"},
+    "ckp_ac_v": {"name": "CKP AC Pulse (Cranking)", "mode": "AC Volt", "min": 0.7, "max": 5.0, "bad": "0V ဆို CKP Coil/Flywheel/ကြိုး ပြဿနာ"},
+    "tps_closed_v": {"name": "TPS Signal (Closed)", "mode": "DC Volt", "min": 0.35, "max": 0.85, "bad": "0V အတိ သို့မဟုတ် ပုံမှန်ပြင်ပဖြစ်နေလျှင် TPS fault"},
+    "tps_wot_v": {"name": "TPS Signal (Full Open)", "mode": "DC Volt", "min": 3.8, "max": 4.9, "bad": "လီဗာဆွဲစဉ် ဗို့အားပြတ်တောက်/ခုန်နေလျှင် TPS မကောင်း"},
+    "map_signal_v": {"name": "MAP Signal (Key ON, Engine OFF)", "mode": "DC Volt", "min": 2.5, "max": 4.2, "bad": "0V သို့မဟုတ် 4.9V+ ကပ်နေလျှင် MAP/5V/Signal fault"},
+    "ect_eot_cold_ohm": {"name": "ECT/EOT Temp (~20-25°C)", "mode": "Ohm", "min": 1500.0, "max": 3500.0, "bad": "0Ω Short သို့မဟုတ် OL Open"},
+    "ect_eot_hot_ohm": {"name": "ECT/EOT Temp (~80°C)", "mode": "Ohm", "min": 200.0, "max": 450.0, "bad": "အပူတက်လျက် Resistance မကျလျှင် Sensor fault"},
+    "iat_sensor_ohm": {"name": "IAT Sensor (~20-25°C)", "mode": "Ohm", "min": 1500.0, "max": 4000.0, "bad": "0Ω Short သို့မဟုတ် OL Open"},
+    "o2_sensor_v": {"name": "O2 Sensor Signal (Warm Engine)", "mode": "DC Volt", "min": 0.1, "max": 0.9, "bad": "0V သို့မဟုတ် 0.9V+ ငြိမ်နေလျှင် Lean/Rich/Sensor fault"},
+    "iacv_isc_ohm": {"name": "IACV/ISC Coil (Per Winding)", "mode": "Ohm", "min": 15.0, "max": 120.0, "bad": "0Ω Short သို့မဟုတ် OL Open (Model Spec ကြည့်ပါ)"},
+    "bank_angle_v": {"name": "Bank Angle Sensor (Upright)", "mode": "DC Volt", "min": 0.4, "max": 1.4, "bad": "ထောင်ထားလျက် 3.7V-4.5V+ ဆို လဲကျ/စောင်း signal ထွက်နေ"},
+    "injector_ohm": {"name": "Fuel Injector Coil", "mode": "Ohm", "min": 10.0, "max": 18.0, "bad": "0Ω Short သို့မဟုတ် OL Open"},
+    "ign_primary_ohm": {"name": "Ignition Coil Primary", "mode": "Ohm", "min": 0.2, "max": 3.0, "bad": "OL ပြတ် (Model Spec ကြည့်ပါ)"},
+    "ign_secondary_kohm": {"name": "Ignition Coil Secondary", "mode": "kOhm", "min": 5.0, "max": 25.0, "bad": "OL သို့မဟုတ် Spec ပြင်ပ"}
+}
+
+CONNECTOR_PINOUTS = {
+    "ECU_Sample": [
+        {"pin": 1, "color": "Red/White", "function": "Battery +12V Constant", "check": "~12.6V DC"},
+        {"pin": 2, "color": "Black/Brown", "function": "Switched +12V (Key ON)", "check": "Key ON ~12V, Key OFF 0V"},
+        {"pin": 3, "color": "Green/Black", "function": "ECU Ground (-)", "check": "Batt (-) Continuity < 0.5Ω"},
+        {"pin": 4, "color": "Yellow/Orange", "function": "5V Sensor Reference", "check": "Key ON ~4.75V - 5.25V DC"},
+        {"pin": 5, "color": "Blue/Yellow", "function": "CKP / Pickup Pulse", "check": "Resistance ~100-350Ω"},
+        {"pin": 6, "color": "Pink/Blue", "function": "Fuel Injector Control", "check": "Coil ~10-18Ω"},
+        {"pin": 7, "color": "Black/Yellow", "function": "Ignition Coil Control", "check": "Primary ~0.2-3Ω"}
+    ],
+    "Relay_4Pin": [
+        {"pin": 85, "color": "Control (-)", "function": "Relay Coil Ground/Trigger", "check": "85-86 Coil ~50-120Ω"},
+        {"pin": 86, "color": "Power (+)", "function": "Relay Coil +12V Supply", "check": "Key/Switch ON ~12V"},
+        {"pin": 30, "color": "Input (+)", "function": "Main Battery/Fuse +12V", "check": "~12.6V DC"},
+        {"pin": 87, "color": "Output (+)", "function": "Switched Load Output", "check": "ON ချိန် 30-87 Continuity = 0Ω"}
+    ]
+}
+
+def check_meter(key, val, is_ol=False):
+    s = METER_SPECS.get(key)
+    if not s:
+        return "Unknown key"
+    if is_ol:
+        return f"[BAD - OL] {s['name']} ({s['mode']}) -> OL | {s['bad']}"
+    if s["min"] <= val <= s["max"]:
+        return f"[GOOD] {s['name']} ({s['mode']}) -> {val} ({s['min']}-{s['max']})"
+    return f"[BAD] {s['name']} ({s['mode']}) -> {val} ({s['min']}-{s['max']}) | {s['bad']}"
+
+def write_svg(path="motorcycle_wiring_book_diagram.svg"):
+    svg = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 580" width="980" height="580" style="background:#f8fafc;font-family:Arial,sans-serif;">\n'
+        '  <rect x="12" y="12" width="956" height="556" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>\n'
+        '  <text x="490" y="45" text-anchor="middle" font-size="20" font-weight="bold" fill="#0f172a">Motorcycle Wiring &amp; EFI Meter Pinout Diagram</text>\n'
+        '  <text x="490" y="68" text-anchor="middle" font-size="12" fill="#475569">Pin Numbers, Wire Colors, Start-&gt;Through-&gt;End Paths &amp; Good/Bad Meter Specs</text>\n'
+        '  <rect x="45" y="105" width="165" height="90" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>\n'
+        '  <text x="127" y="132" text-anchor="middle" font-size="14" font-weight="bold" fill="#991b1b">12V BATTERY</text>\n'
+        '  <text x="127" y="154" text-anchor="middle" font-size="11" fill="#7f1d1d">Good: 12.5V - 12.9V</text>\n'
+        '  <text x="127" y="174" text-anchor="middle" font-size="11" fill="#991b1b">(+) Red | (-) Green</text>\n'
+        '  <rect x="255" y="118" width="125" height="55" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>\n'
+        '  <text x="317" y="140" text-anchor="middle" font-size="12" font-weight="bold" fill="#92400e">MAIN FUSE</text>\n'
+        '  <text x="317" y="158" text-anchor="middle" font-size="10" fill="#78350f">15A/20A (0 Ohm OK)</text>\n'
+        '  <rect x="425" y="105" width="180" height="80" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>\n'
+        '  <text x="515" y="130" text-anchor="middle" font-size="13" font-weight="bold" fill="#075985">IGNITION SWITCH</text>\n'
+        '  <text x="515" y="150" text-anchor="middle" font-size="10" fill="#0369a1">In: Red (+12V)</text>\n'
+        '  <text x="515" y="168" text-anchor="middle" font-size="10" fill="#0369a1">Out (ON): Black (+12V)</text>\n'
+        '  <rect x="665" y="98" width="270" height="225" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="2.5"/>\n'
+        '  <text x="800" y="124" text-anchor="middle" font-size="15" font-weight="bold" fill="#5b21b6">ECU CONNECTOR PINS</text>\n'
+        '  <text x="800" y="148" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 1 (R/W): Batt +12V</text>\n'
+        '  <text x="800" y="170" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 2 (Bl/Br): IG +12V ON</text>\n'
+        '  <text x="800" y="192" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 3 (G/Bl): Ground (-)</text>\n'
+        '  <text x="800" y="214" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 4 (Y/O): 5V Ref (4.75-5.25V)</text>\n'
+        '  <text x="800" y="236" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 5 (Bu/Y): CKP Pulse</text>\n'
+        '  <text x="800" y="258" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 6 (P/Bu): Injector (-)</text>\n'
+        '  <text x="800" y="280" text-anchor="middle" font-size="11" fill="#4c1d95">Pin 7 (Bl/Y): Ign Coil</text>\n'
+        '  <rect x="45" y="365" width="215" height="90" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>\n'
+        '  <text x="152" y="390" text-anchor="middle" font-size="13" font-weight="bold" fill="#166534">CKP / PICKUP COIL</text>\n'
+        '  <text x="152" y="412" text-anchor="middle" font-size="10" fill="#14532d">Good: ~100-350 Ohm</text>\n'
+        '  <text x="152" y="430" text-anchor="middle" font-size="10" fill="#166534">Bad: 0 Ohm (Short) / OL (Open)</text>\n'
+        '  <rect x="295" y="365" width="250" height="90" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>\n'
+        '  <text x="420" y="390" text-anchor="middle" font-size="13" font-weight="bold" fill="#9a3412">TPS / MAP / TEMP / O2</text>\n'
+        '  <text x="420" y="412" text-anchor="middle" font-size="10" fill="#7c2d12">TPS: ~0.5V (Close) -&gt; ~4.5V (WOT)</text>\n'
+        '  <text x="420" y="430" text-anchor="middle" font-size="10" fill="#9a3412">ECT/IAT: ~1.5-4k Ohm @ 25C</text>\n'
+        '  <rect x="580" y="365" width="355" height="90" rx="8" fill="#fce7f3" stroke="#db2777" stroke-width="2"/>\n'
+        '  <text x="757" y="390" text-anchor="middle" font-size="13" font-weight="bold" fill="#9d174d">INJECTOR, IACV &amp; IGNITION COIL</text>\n'
+        '  <text x="757" y="412" text-anchor="middle" font-size="10" fill="#831843">Injector: ~10-18 Ohm | IACV: ~15-120 Ohm</text>\n'
+        '  <text x="757" y="430" text-anchor="middle" font-size="10" fill="#9d174d">Ign Pri: ~0.2-3 Ohm | Sec: ~5-25 kOhm</text>\n'
+        '  <rect x="260" y="485" width="460" height="58" rx="8" fill="#0f172a" stroke="#334155" stroke-width="2"/>\n'
+        '  <text x="490" y="510" text-anchor="middle" font-size="13" font-weight="bold" fill="#38bdf8">MULTIMETER CHECK: DC V / AC V / OHM</text>\n'
+        '  <text x="490" y="530" text-anchor="middle" font-size="10" fill="#e2e8f0">Key OFF for Ohm/Continuity | Key ON for DC Volt &amp; 5V Reference</text>\n'
+        '  <line x1="210" y1="135" x2="255" y2="135" stroke="#dc2626" stroke-width="3.5"/>\n'
+        '  <line x1="380" y1="140" x2="425" y2="140" stroke="#dc2626" stroke-width="3.5"/>\n'
+        '  <line x1="605" y1="165" x2="665" y2="165" stroke="#111827" stroke-width="3"/>\n'
+        '  <line x1="210" y1="180" x2="665" y2="190" stroke="#16a34a" stroke-width="3" stroke-dasharray="6,4"/>\n'
+        '  <line x1="260" y1="395" x2="665" y2="232" stroke="#2563eb" stroke-width="2.5"/>\n'
+        '  <line x1="545" y1="395" x2="665" y2="210" stroke="#d97706" stroke-width="2.5"/>\n'
+        '  <line x1="757" y1="365" x2="800" y2="323" stroke="#db2777" stroke-width="2.5"/>\n'
+        '</svg>\n'
+    )
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(svg)
+    return path
+
+if __name__ == "__main__":
+    svg_out = write_svg()
+    print("SVG saved to:", svg_out)
+    print(check_meter("battery_off_v", 12.6))
+    print(check_meter("ecu_5v_v", 5.0))
+    print(check_meter("ckp_ohm", 0, is_ol=True))
